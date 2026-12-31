@@ -114,6 +114,26 @@ textarea{min-height:150px;resize:vertical}
  #fpop input[type=checkbox]{width:auto;margin-top:1px}
  #fpop .vals{max-height:200px;overflow:auto;border-top:1px solid #e8edf2;border-bottom:1px solid #e8edf2;margin-bottom:6px}
 }
+.box select.dt{display:block;width:150px;padding:3px 8px;font-size:12px}
+@media screen{
+ .inl{display:flex;align-items:center;gap:5px;font-size:12px}
+ .inl input{width:145px}
+ #dRange{font-size:13px;color:#14324a;background:#e3eefa;border:1px solid #c3d8ef;border-radius:6px;padding:4px 10px}
+ .card{background:#fff;border:1px solid #dde3ea;border-radius:10px;padding:10px 12px;overflow:auto}
+ .card h3{font-size:13.5px;margin-bottom:6px}
+ .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:10px}
+ .kpis span{font-size:12px;color:#5b6b7c}
+ .kpis b{display:block;font-size:24px;color:#14324a}
+ .panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:10px;margin-bottom:10px;align-items:start}
+ #p-dash table{width:100%;font-size:12px!important}
+ #p-dash th,#p-dash td{border-width:0 0 1px!important}
+ #p-dash th.wide{width:45%}
+ #p-dash td.num{font-weight:700}
+ .track{display:inline-block;width:calc(100% - 42px);height:9px;background:#eef2f6;border-radius:5px;vertical-align:middle;margin-right:6px}
+ .track i{display:block;height:100%;background:#1565c0;border-radius:5px}
+ tr.tot td{font-weight:700;background:#eaf0f6}
+}
+@media(max-width:640px){.panels{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -126,6 +146,7 @@ textarea{min-height:150px;resize:vertical}
 <nav>
  <button data-p="emp">👥 Employee</button>
  <button data-p="sc" class="on">📄 Show Cause</button>
+ <button data-p="dash">📊 Dashboard</button>
 </nav>
 <main>
  <section id="p-sc">
@@ -142,6 +163,16 @@ textarea{min-height:150px;resize:vertical}
   </div>
   <div class="tw"><table><thead id="hsc"></thead><tbody id="tsc"></tbody></table></div>
  </section>
+ <section id="p-dash" hidden>
+  <div class="bar">
+   <label class="inl">From <input type="date" id="dFrom"></label>
+   <label class="inl">To <input type="date" id="dTo"></label>
+   <button class="btn" id="dMonth">This Month</button>
+   <button class="btn" id="dAll">All Time</button>
+   <b id="dRange"></b>
+  </div>
+  <div id="dash"></div>
+ </section>
  <section id="p-emp" hidden>
   <div class="bar">
    <input id="qe" type="search" placeholder="Search employee (any field)">
@@ -154,7 +185,7 @@ textarea{min-height:150px;resize:vertical}
    <input type="file" id="xl" accept=".xlsx,.xls,.csv" hidden>
    <span class="count" id="ce"></span>
   </div>
-  <div class="tw"><table><thead><tr><th>SL</th><th>Enroll</th><th>ID</th><th>Name</th><th>Designation</th><th>Section</th><th>Unit</th><th>Contact No</th></tr></thead><tbody id="temp"></tbody></table></div>
+  <div class="tw"><table><thead><tr><th>SL</th><th>Enroll</th><th>ID</th><th>Name</th><th>Designation</th><th>Section</th><th>Unit</th><th>Permanent Shift</th><th>Contact No</th></tr></thead><tbody id="temp"></tbody></table></div>
  </section>
 </main>
 <div id="modal"></div>
@@ -193,7 +224,10 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 </script>
 <script>
 const $=s=>document.querySelector(s);
-const F=[['enroll','Enroll'],['id','ID'],['name','Employee Name'],['designation','Designation'],['section','Section'],['unit','Unit'],['contact','Contact No']];
+const F=[['enroll','Enroll'],['id','ID'],['name','Employee Name'],['designation','Designation'],['section','Section'],['unit','Unit'],['shift','Permanent Shift'],['contact','Contact No']];
+const SHIFTS=['P/A','P/B','P/C','G'];
+const shiftSelect=(v,cls='')=>`<select name="shift" class="${cls}"><option value="">-- Select --</option>${SHIFTS.map(o=>`<option${o===v?' selected':''}>${o}</option>`).join('')}</select>`;
+const toShift=v=>SHIFTS.find(o=>slug(o)===slug(v))||'';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').trim().toLowerCase();
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -251,7 +285,7 @@ $('#burger').onclick=()=>{document.body.classList.toggle('nonav');closeFilter()}
 if(innerWidth<=640)document.body.classList.add('nonav');
 document.querySelectorAll('nav [data-p]').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('nav [data-p]').forEach(x=>x.classList.toggle('on',x===b));
-  $('#p-emp').hidden=b.dataset.p!=='emp';$('#p-sc').hidden=b.dataset.p!=='sc';closeFilter();fitGrid();
+  $('#p-emp').hidden=b.dataset.p!=='emp';$('#p-sc').hidden=b.dataset.p!=='sc';$('#p-dash').hidden=b.dataset.p!=='dash';closeFilter();fitGrid();renderDash();
   if(innerWidth<=640)document.body.classList.add('nonav');
 });
 
@@ -264,15 +298,18 @@ function counter(){
   const n=new Map();db.showCauses.forEach(s=>n.set(norm(s.enroll),(n.get(norm(s.enroll))||0)+1));
   return s=>n.get(norm(s.enroll));
 }
+const shiftOf=s=>{const e=db.employees.find(x=>norm(x.enroll)===norm(s.enroll));return (e?e.shift:s.shift)||''};
 const COLS=[
   {k:'date',t:'Date',v:s=>dmy(dayOf(s))},{k:'enroll',t:'Enroll',v:s=>s.enroll},{k:'id',t:'ID',v:s=>s.id},{k:'name',t:'Name',v:s=>s.name},
+  {k:'shift',t:'Shift',v:s=>shiftOf(s)},
   {k:'count',t:'No of Complain',v:(s,total)=>total(s)},{k:'section',t:'Section',v:s=>s.section},{k:'subject',t:'Subject',v:s=>s.subject},{k:'entry',t:'Entry Date &amp; Time',v:s=>dt(s.createdAt)}];
 let colF={},prefs={order:[],width:{}};
 try{Object.assign(prefs,JSON.parse(localStorage.getItem('yd-sc-cols'))||{})}catch(e){}
 const savePrefs=()=>{try{localStorage.setItem('yd-sc-cols',JSON.stringify(prefs))}catch(e){}};
 function ordered(){
   const o=prefs.order.map(k=>COLS.find(c=>c.k===k)).filter(Boolean);
-  return [...o,...COLS.filter(c=>!o.includes(c))];
+  COLS.forEach((c,i)=>{if(!o.includes(c))o.splice(o.indexOf(COLS[i-1])+1,0,c)});
+  return o;
 }
 function listSc(skip){
   const total=counter();
@@ -290,13 +327,14 @@ function render(){
   if(!db)return;
   const qe=norm($('#qe').value),qs=norm($('#qs').value);
   const em=db.employees.filter(e=>match(e,qe,F.map(f=>f[0])));
-  $('#temp').innerHTML=em.map((e,i)=>`<tr data-k="${e.key}"${e.key===sel.emp?' class="sel"':''}><td>${i+1}</td><td>${esc(e.enroll)}</td><td>${esc(e.id)}</td><td>${esc(e.name)}</td><td>${esc(e.designation)}</td><td>${esc(e.section)}</td><td>${esc(e.unit)}</td><td>${esc(e.contact)}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">No employees</td></tr>';
+  $('#temp').innerHTML=em.map((e,i)=>`<tr data-k="${e.key}"${e.key===sel.emp?' class="sel"':''}><td>${i+1}</td><td>${esc(e.enroll)}</td><td>${esc(e.id)}</td><td>${esc(e.name)}</td><td>${esc(e.designation)}</td><td>${esc(e.section)}</td><td>${esc(e.unit)}</td><td>${esc(e.shift)}</td><td>${esc(e.contact)}</td></tr>`).join('')||'<tr><td colspan="9" class="empty">No employees</td></tr>';
   $('#ce').textContent='Total: '+em.length;
   const sc=listSc(),total=counter();
   const cols=ordered();
   $('#hsc').innerHTML='<tr><th>SL</th>'+cols.map(c=>`<th draggable="true" data-c="${c.k}"${prefs.width[c.k]?` style="width:${prefs.width[c.k]}px;min-width:${prefs.width[c.k]}px"`:''}><span>${c.t}</span><button type="button" class="flt${colF[c.k]?' on':''}" title="Filter">▼</button><i class="rsz"></i></th>`).join('')+'</tr>';
-  $('#tsc').innerHTML=sc.map((s,i)=>`<tr data-k="${s.key}"${s.key===sel.sc?' class="sel"':''}><td>${i+1}</td>${cols.map(c=>`<td${c.k==='count'?' class="num"':''}>${esc(c.v(s,total))}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="9" class="empty">No complaints</td></tr>';
+  $('#tsc').innerHTML=sc.map((s,i)=>`<tr data-k="${s.key}"${s.key===sel.sc?' class="sel"':''}><td>${i+1}</td>${cols.map(c=>`<td${c.k==='count'?' class="num"':''}>${esc(c.v(s,total))}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="10" class="empty">No complaints</td></tr>';
   fitGrid();
+  renderDash();
   $('#cs').textContent='Total: '+sc.length;
   $('#advClear').hidden=!Object.keys(adv).length&&!Object.keys(colF).length;
   if(!em.some(x=>x.key===sel.emp))sel.emp=null;
@@ -323,10 +361,10 @@ $('#advClear').onclick=()=>{adv={};colF={};render()};
 $('#xsc').onclick=()=>{
   const list=listSc(),total=counter();
   if(!list.length)return alert('There is no data in the table to download.');
-  const head=['SL','Date','Enroll','ID','Name','No of Complain','Designation','Section','Unit','Subject','Entry Date & Time','Details Complain'];
-  const rows=list.map((s,i)=>[i+1,dmy(dayOf(s)),s.enroll,s.id,s.name,total(s),s.designation,s.section,s.unit,s.subject,dt(s.createdAt),s.details]);
+  const head=['SL','Date','Enroll','ID','Name','Shift','No of Complain','Designation','Section','Unit','Subject','Entry Date & Time','Details Complain'];
+  const rows=list.map((s,i)=>[i+1,dmy(dayOf(s)),s.enroll,s.id,s.name,shiftOf(s),total(s),s.designation,s.section,s.unit,s.subject,dt(s.createdAt),s.details]);
   const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet([head,...rows]);
-  ws['!cols']=[5,12,10,10,24,15,16,16,14,32,22,70].map(wch=>({wch}));
+  ws['!cols']=[5,12,10,10,24,8,15,16,16,14,32,22,70].map(wch=>({wch}));
   XLSX.utils.book_append_sheet(wb,ws,'Show Cause');
   XLSX.writeFile(wb,'Show_Cause_'+localDay(new Date())+'.xlsx');
 };
@@ -424,6 +462,36 @@ hsc.addEventListener('click',e=>{
 });
 addEventListener('mousedown',e=>{if(!e.target.closest('#fpop,.flt'))closeFilter()});
 
+/* ---------- dashboard ---------- */
+function groupBy(list,key,fixed=[]){
+  const m=new Map(fixed.map(n=>[norm(n),{name:n,list:[]}]));
+  list.forEach(s=>{const n=String(key(s)||'').trim()||'Not set',k=norm(n);if(!m.has(k))m.set(k,{name:n,list:[]});m.get(k).list.push(s)});
+  return [...m.values()];
+}
+const people=list=>new Set(list.map(s=>norm(s.enroll))).size;
+function panel(title,label,groups,total){
+  const max=Math.max(1,...groups.map(g=>g.list.length));
+  return `<div class="card"><h3>${title}</h3><table><thead><tr><th>${label}</th><th>Complaints</th><th>Employees</th><th class="wide">Share</th></tr></thead><tbody>${groups.map(g=>`<tr><td>${esc(g.name)}</td><td class="num">${g.list.length}</td><td class="num">${people(g.list)}</td><td><div class="track"><i style="width:${g.list.length/max*100}%"></i></div><span>${total?Math.round(g.list.length/total*100):0}%</span></td></tr>`).join('')||'<tr><td colspan="4" class="empty">No data</td></tr>'}</tbody></table></div>`;
+}
+function renderDash(){
+  if(!db||$('#p-dash').hidden)return;
+  const from=$('#dFrom').value,to=$('#dTo').value;
+  const list=db.showCauses.filter(s=>(!from||dayOf(s)>=from)&&(!to||dayOf(s)<=to));
+  const n=list.length,today=localDay(new Date());
+  const days=list.map(dayOf).sort();
+  const nice=v=>{const [y,m,d]=v.split('-');return `${+d} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1]} ${y.slice(2)}`};
+  $('#dRange').textContent=n?`Data From ${nice(from||days[0])} to ${nice(to||days[n-1])}`:'No data in this period';
+  const shifts=groupBy(list,shiftOf,SHIFTS);
+  const sections=groupBy(list,s=>s.section).sort((a,b)=>b.list.length-a.list.length||a.name.localeCompare(b.name));
+  const cross=sections.map(g=>`<tr><td>${esc(g.name)}</td>${shifts.map(sh=>`<td class="num">${g.list.filter(s=>norm(shiftOf(s)||'Not set')===norm(sh.name)).length||'-'}</td>`).join('')}<td class="num">${g.list.length}</td></tr>`).join('');
+  $('#dash').innerHTML=`<div class="kpis">${[['Total Complaints',n],['Employees Complained',people(list)],['Sections',sections.length],["Today's Complaints",db.showCauses.filter(s=>dayOf(s)===today).length]].map(([l,v])=>`<div class="card"><span>${l}</span><b>${v}</b></div>`).join('')}</div>
+  <div class="panels">${panel('Shift Wise','Shift',shifts,n)}${panel('Section Wise','Section',sections,n)}</div>
+  <div class="card"><h3>Section × Shift</h3><table><thead><tr><th>Section</th>${shifts.map(s=>`<th>${esc(s.name)}</th>`).join('')}<th>Total</th></tr></thead><tbody>${cross?cross+`<tr class="tot"><td>Total</td>${shifts.map(s=>`<td class="num">${s.list.length}</td>`).join('')}<td class="num">${n}</td></tr>`:`<tr><td colspan="${shifts.length+2}" class="empty">No data</td></tr>`}</tbody></table></div>`;
+}
+$('#dFrom').onchange=$('#dTo').onchange=renderDash;
+$('#dMonth').onclick=()=>{const t=localDay(new Date());$('#dFrom').value=t.slice(0,8)+'01';$('#dTo').value=t;renderDash()};
+$('#dAll').onclick=()=>{$('#dFrom').value=$('#dTo').value='';renderDash()};
+
 /* ---------- popups ---------- */
 function modal(title,body){
   $('#modal').innerHTML=`<div class="ov"><form class="box" autocomplete="off"><h2>${title}</h2>${body}<div class="err"></div><div class="row"><button type="button" class="btn" data-x>Cancel</button><button class="btn p">Save</button></div></form></div>`;
@@ -432,7 +500,7 @@ function modal(title,body){
 const close=()=>$('#modal').innerHTML='';
 const clash=(field,val,self)=>val&&db.employees.some(x=>x!==self&&norm(x[field])===norm(val));
 function empForm(emp){
-  const f=modal(emp?'Edit Employee':'Add Employee',`<div class="grid">${F.map(([k,l])=>`<label>${l}${k==='enroll'||k==='name'?' *':''}<input name="${k}" value="${esc(emp?.[k])}"></label>`).join('')}</div>`);
+  const f=modal(emp?'Edit Employee':'Add Employee',`<div class="grid">${F.map(([k,l])=>`<label>${l}${k==='enroll'||k==='name'?' *':''}${k==='shift'?shiftSelect(emp?.shift):`<input name="${k}" value="${esc(emp?.[k])}">`}</label>`).join('')}</div>`);
   f.onsubmit=ev=>{ev.preventDefault();
     const d={};F.forEach(([k])=>d[k]=f.elements[k].value.trim());
     const err=m=>f.querySelector('.err').textContent=m;
@@ -448,6 +516,8 @@ function scForm(rec){
   const f=modal(rec?'Edit Complain':'Complain Add',`<div class="grid">
    <label>Date<input type="date" name="date" class="dt" value="${rec?dayOf(rec):localDay(new Date())}" required></label>
    <label>Contact No<input name="contact" class="dt" inputmode="tel" value="${esc(rec?(db.employees.find(x=>norm(x.enroll)===norm(rec.enroll))?.contact??rec.contact):'')}"></label>
+   <label>Shift${shiftSelect(rec?shiftOf(rec):'','dt')}</label>
+   <div></div>
    <label>Enroll<input name="enroll" value="${esc(rec?.enroll)}" list="le"></label>
    <label>ID<input name="id" value="${esc(rec?.id)}" list="li"></label>
    <datalist id="le">${db.employees.map(e=>`<option value="${esc(e.enroll)}">${esc(e.name)}</option>`).join('')}</datalist>
@@ -466,12 +536,22 @@ function scForm(rec){
     if(cur)manual='';
     cur=e;
   };
+  const drop=f.elements.shift;
+  let picked='';
+  drop.addEventListener('change',()=>picked=drop.value);
+  let last=cur;
+  const fillShift=e=>{
+    if(e===last)return;
+    drop.value=e?e.shift||(last?'':picked):'';
+    if(last)picked='';
+    last=e;
+  };
   const look=(from,to)=>f.elements[from].addEventListener('input',()=>{
     const v=norm(f.elements[from].value);
     const e=v&&db.employees.find(x=>norm(x[from])===v);
     if(e){sel=Object.fromEntries(F.map(([k])=>[k,e[k]||'']));f.elements[to].value=e[to]||''}
     else{sel=null;f.elements[to].value=''}
-    fill(e||null);
+    fill(e||null);fillShift(e||null);
     f.querySelector('.err').textContent='';show();
   });
   look('enroll','id');look('id','enroll');show();
@@ -492,6 +572,7 @@ function scForm(rec){
     const emp=db.employees.find(x=>norm(x.enroll)===norm(sel.enroll)),contact=box.value.trim();
     if(contact&&!/^[+\d০-৯][\d০-৯ \-]{5,19}$/.test(contact))return err('Enter a valid Contact No.');
     if(contact){sel.contact=contact;if(emp)emp.contact=contact}
+    if(drop.value){sel.shift=drop.value;if(emp)emp.shift=drop.value}
     if(rec)Object.assign(rec,sel,{date,subject,details,updatedAt:now});
     else db.showCauses.push({key:uid(),ref:db.nextRef++,...sel,date,subject,details,createdAt:now});
     close();save();
@@ -593,9 +674,9 @@ async function printSc(s){
 }
 
 /* ---------- excel ---------- */
-const HEAD={enroll:['enroll','enrollno','enrollid','enrollment','enrollmentno'],id:['id','idno','employeeid','empid','cardno','idcardno'],name:['name','employeename','empname'],designation:['designation','desig'],section:['section','sectionname'],unit:['unit','unitname'],contact:['contactno','contact','contactnumber','mobile','mobileno','mobilenumber','phone','phoneno','phonenumber','cellno']};
+const HEAD={enroll:['enroll','enrollno','enrollid','enrollment','enrollmentno'],id:['id','idno','employeeid','empid','cardno','idcardno'],name:['name','employeename','empname'],designation:['designation','desig'],section:['section','sectionname'],unit:['unit','unitname'],shift:['permanentshift','shift','pshift'],contact:['contactno','contact','contactnumber','mobile','mobileno','mobilenumber','phone','phoneno','phonenumber','cellno']};
 const slug=v=>String(v??'').toLowerCase().replace(/[^a-z0-9]/g,'');
-function sheet(rows,name){const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet([F.map(f=>f[1]),...rows]);ws['!cols']=[12,12,28,20,18,14,16].map(wch=>({wch}));XLSX.utils.book_append_sheet(wb,ws,'Employee');XLSX.writeFile(wb,name)}
+function sheet(rows,name){const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet([F.map(f=>f[1]),...rows]);ws['!cols']=[12,12,28,20,18,14,16,16].map(wch=>({wch}));XLSX.utils.book_append_sheet(wb,ws,'Employee');XLSX.writeFile(wb,name)}
 $('#tpl').onclick=()=>sheet([],'Employee_Template.xlsx');
 $('#exp').onclick=()=>sheet(db.employees.map(e=>F.map(([k])=>e[k]||'')),'Employee_List.xlsx');
 $('#imp').onclick=()=>$('#xl').click();
@@ -615,6 +696,7 @@ $('#xl').onchange=async ev=>{
     for(const r of rows.slice(start)){
       if(!r.some(v=>String(v).trim()))continue;
       const d={};F.forEach(([k])=>{if(k in col)d[k]=String(r[col[k]]??'').trim()});
+      if('shift' in d)d.shift=toShift(d.shift);
       if(/^1\d{9}$/.test(d.contact||''))d.contact='0'+d.contact;
       if(!d.enroll||!d.name||seen.has(norm(d.enroll))||(d.id&&ids.has(norm(d.id)))){skip++;continue}
       seen.add(norm(d.enroll));if(d.id)ids.add(norm(d.id));list.push(d);
